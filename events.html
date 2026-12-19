@@ -38,18 +38,7 @@
       }
       input { min-width: 220px; flex: 1; }
       button { cursor: pointer; background: var(--ink); color: #fff; border-color: var(--ink); }
-      button.secondary { background: var(--card); color: var(--ink); }
       button:disabled { opacity: 0.55; cursor: not-allowed; }
-      .panel {
-        background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-        padding: 16px; margin-bottom: 18px; display: none;
-      }
-      .panel.open { display: block; }
-      .q-grid {
-        display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;
-        margin: 12px 0;
-      }
-      .q-box label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
       .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
       .card {
         background: var(--card); border: 1px solid var(--line); border-radius: 12px;
@@ -84,79 +73,10 @@
           <div class="meta" id="count">Loading...</div>
         </div>
         <div class="row" style="margin:0">
-          <button id="openTest" type="button">Take 1-Shot Taste Test</button>
+          <a href="./taste-test.html"><button type="button">Take 1-Shot Taste Test</button></a>
           <a href="./">← Back to pipeline controls</a>
         </div>
       </header>
-
-      <section id="tastePanel" class="panel" aria-label="Personality taste test">
-        <div class="top">
-          <strong>One-Shot Taste &amp; Location Profile</strong>
-          <span id="profileSummary">No profile saved yet</span>
-        </div>
-        <div class="q-grid">
-          <div class="q-box">
-            <label for="homePreset">Home base (for distance)</label>
-            <select id="homePreset">
-              <option value="43.9493,4.8055,Avignon">Avignon Centre</option>
-              <option value="43.9289,4.9967,Le Thor">Le Thor</option>
-              <option value="43.9675,4.9489,Châteauneuf-de-Gadagne">Châteauneuf-de-Gadagne</option>
-              <option value="custom">Custom lat/lon</option>
-            </select>
-          </div>
-          <div class="q-box">
-            <label for="maxKm">Max travel radius (km)</label>
-            <select id="maxKm">
-              <option value="5">5 km</option>
-              <option value="15" selected>15 km</option>
-              <option value="30">30 km</option>
-              <option value="999">Any distance</option>
-            </select>
-          </div>
-          <div class="q-box">
-            <label for="favType">1. Go-to format</label>
-            <select id="favType">
-              <option value="exhibition">Exhibitions</option>
-              <option value="concert">Concerts / Live</option>
-              <option value="talk">Talks / Lectures</option>
-              <option value="workshop">Workshops</option>
-              <option value="guided_tour">Guided tours</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
-          <div class="q-box">
-            <label for="favCategory">2. Preferred venue vibe</label>
-            <select id="favCategory">
-              <option value="">Any venue</option>
-              <option value="museum">Museums</option>
-              <option value="theatre">Theatres</option>
-              <option value="gallery">Galleries</option>
-              <option value="library">Libraries</option>
-            </select>
-          </div>
-          <div class="q-box">
-            <label for="pacePref">3. Crowd &amp; novelty appetite</label>
-            <select id="pacePref">
-              <option value="deep">Deep &amp; quiet (archives, talks, galleries)</option>
-              <option value="balanced" selected>Balanced mix</option>
-              <option value="social">High-energy (concerts, festivals, tours)</option>
-            </select>
-          </div>
-          <div class="q-box">
-            <label for="keywordsPref">4. Topics you care about (comma-separated)</label>
-            <input id="keywordsPref" type="text" placeholder="photography, medieval, jazz, cinema" />
-          </div>
-        </div>
-        <div class="row" id="customCoordsRow" style="display:none">
-          <input id="customLat" type="number" step="0.0001" placeholder="Lat (e.g. 43.93)" />
-          <input id="customLon" type="number" step="0.0001" placeholder="Lon (e.g. 4.99)" />
-        </div>
-        <div class="row" style="margin-bottom:0">
-          <button id="saveRank" type="button">Save Profile &amp; Get Top 5</button>
-          <button id="geoBtn" class="secondary" type="button">Use GPS</button>
-          <button id="clearProfile" class="secondary" type="button">Reset</button>
-        </div>
-      </section>
 
       <div id="top5Section" style="display:none">
         <h2 class="sec">Top 5 Matches For You</h2>
@@ -184,7 +104,7 @@
 
     <script>
       const EVENTS_API_URL = "https://diaread.tdgbertrand.workers.dev";
-      const PROFILE_KEY = "dia_profile_v1";
+      const TASTE_STORAGE_KEY = "dia_taste_profile_v1";
 
       const listEl = document.getElementById("list");
       const top5Section = document.getElementById("top5Section");
@@ -194,26 +114,8 @@
       const venueEl = document.getElementById("venueFilter");
       const typeEl = document.getElementById("typeFilter");
       const refreshBtn = document.getElementById("refresh");
-      const tastePanel = document.getElementById("tastePanel");
-      const openTestBtn = document.getElementById("openTest");
-      const homePresetEl = document.getElementById("homePreset");
-      const customCoordsRow = document.getElementById("customCoordsRow");
-      const customLatEl = document.getElementById("customLat");
-      const customLonEl = document.getElementById("customLon");
-      const maxKmEl = document.getElementById("maxKm");
-      const favTypeEl = document.getElementById("favType");
-      const favCategoryEl = document.getElementById("favCategory");
-      const pacePrefEl = document.getElementById("pacePref");
-      const keywordsPrefEl = document.getElementById("keywordsPref");
-      const profileSummaryEl = document.getElementById("profileSummary");
 
       let allEvents = [];
-      let profile = loadProfile();
-
-      function loadProfile() {
-        try { return JSON.parse(localStorage.getItem(PROFILE_KEY) || "null"); }
-        catch { return null; }
-      }
 
       function esc(str) {
         return String(str ?? "")
@@ -226,66 +128,6 @@
         if (start) return `From ${start}`;
         if (end) return `Until ${end}`;
         return "Dates TBD";
-      }
-
-      function haversineKm(lat1, lon1, lat2, lon2) {
-        if ([lat1, lon1, lat2, lon2].some((v) => typeof v !== "number" || Number.isNaN(v))) return null;
-        const R = 6371;
-        const toRad = (d) => (d * Math.PI) / 180;
-        const dLat = toRad(lat2 - lat1);
-        const dLon = toRad(lon2 - lon1);
-        const a = Math.sin(dLat / 2) ** 2 +
-          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-        return 2 * R * Math.asin(Math.sqrt(a));
-      }
-
-      function scoreEvent(ev, prof) {
-        if (!prof) return { score: 0, distKm: null, reasons: [] };
-        let score = 0;
-        const reasons = [];
-
-        if (ev.event_type === prof.favType) { score += 3.0; reasons.push(`matches ${ev.event_type}`); }
-        if (prof.favCategory && ev.venue_category === prof.favCategory) {
-          score += 2.0; reasons.push(ev.venue_category);
-        }
-
-        const paceMap = {
-          deep: { gallery: 1.2, library: 1.2, museum: 0.8, talk: 0.8 },
-          social: { concert: 1.5, guided_tour: 1.0, theatre: 0.9 },
-          balanced: {},
-        };
-        const paceBonus = (paceMap[prof.pacePref]?.[ev.venue_category] || 0) +
-          (paceMap[prof.pacePref]?.[ev.event_type] || 0);
-        score += paceBonus;
-
-        const hay = `${ev.title || ""} ${ev.venue_name || ""} ${ev.summary || ""}`.toLowerCase();
-        const kwHits = (prof.keywords || []).filter((k) => k && hay.includes(k));
-        if (kwHits.length) {
-          score += Math.min(2.5, kwHits.length * 1.0);
-          reasons.push(`topic: ${kwHits.slice(0, 2).join(", ")}`);
-        }
-
-        const distKm = haversineKm(prof.lat, prof.lon, Number(ev.lat), Number(ev.lon));
-        if (distKm !== null) {
-          if (distKm > prof.maxKm) score -= 5.0;
-          else score += 2.5 * Math.exp(-distKm / 10);
-          reasons.push(`${distKm.toFixed(1)} km`);
-        }
-
-        return { score, distKm, reasons };
-      }
-
-      function syncFormFromProfile() {
-        if (!profile) {
-          profileSummaryEl.textContent = "No profile saved yet";
-          return;
-        }
-        profileSummaryEl.textContent = `${profile.homeLabel} · max ${profile.maxKm === 999 ? "∞" : profile.maxKm + " km"} · ${profile.favType}`;
-        maxKmEl.value = String(profile.maxKm ?? 15);
-        favTypeEl.value = profile.favType ?? "exhibition";
-        favCategoryEl.value = profile.favCategory ?? "";
-        pacePrefEl.value = profile.pacePref ?? "balanced";
-        keywordsPrefEl.value = (profile.keywords || []).join(", ");
       }
 
       function renderCard(ev, ranked = null) {
@@ -308,19 +150,41 @@
         `;
       }
 
-      function renderTop5() {
-        if (!profile || !allEvents.length) {
+      function renderSavedTop5() {
+        let saved = null;
+        try {
+          saved = JSON.parse(localStorage.getItem(TASTE_STORAGE_KEY) || "null");
+        } catch {
+          saved = null;
+        }
+
+        const recs = saved?.recommendations || [];
+        if (!recs.length) {
           top5Section.style.display = "none";
           return;
         }
-        const ranked = allEvents
-          .map((ev) => ({ ev, meta: scoreEvent(ev, profile) }))
-          .sort((a, b) => b.meta.score - a.meta.score)
-          .slice(0, 5);
 
         top5Section.style.display = "block";
-        top5ListEl.innerHTML = ranked
-          .map((item, i) => renderCard(item.ev, { rank: i + 1, ...item.meta }))
+        top5ListEl.innerHTML = recs
+          .slice(0, 5)
+          .map((r, idx) => {
+            const dist = r.kind === "event" && r.distance_km != null ? ` · ${r.distance_km} km` : "";
+            return `
+              <article class="card top5">
+                <div class="top">
+                  <span>${esc(r.venue_name || r.kind)}${esc(dist)}</span>
+                  <span class="badge">#${idx + 1} · ${esc(r.event_type || r.kind)}</span>
+                </div>
+                <h3 class="title">${esc(r.title)}</h3>
+                ${r.start_date ? `<div class="dates">${esc(r.start_date)}</div>` : ""}
+                ${r.reason ? `<p class="summary">${esc(r.reason)}</p>` : ""}
+                <div class="footer">
+                  <span>${esc(saved.profile?.home_label || "")}</span>
+                  ${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">Open →</a>` : ""}
+                </div>
+              </article>
+            `;
+          })
           .join("");
       }
 
@@ -348,7 +212,6 @@
         listEl.innerHTML = filtered.length
           ? filtered.map((ev) => renderCard(ev)).join("")
           : '<div class="status">No matching events.</div>';
-        renderTop5();
       }
 
       async function loadEvents() {
@@ -361,6 +224,7 @@
           allEvents = Array.isArray(data) ? data : data.events || data.rows || [];
           populateVenues(allEvents);
           render();
+          renderSavedTop5();
         } catch (err) {
           countEl.textContent = "Error";
           listEl.innerHTML = `<div class="status">Failed to load events: ${esc(err.message)}</div>`;
@@ -369,59 +233,11 @@
         }
       }
 
-      openTestBtn.addEventListener("click", () => tastePanel.classList.toggle("open"));
-      homePresetEl.addEventListener("change", () => {
-        customCoordsRow.style.display = homePresetEl.value === "custom" ? "flex" : "none";
-      });
-
-      document.getElementById("saveRank").addEventListener("click", () => {
-        let lat = null, lon = null, homeLabel = "Custom";
-        if (homePresetEl.value === "custom") {
-          lat = Number(customLatEl.value);
-          lon = Number(customLonEl.value);
-        } else {
-          const [pLat, pLon, label] = homePresetEl.value.split(",");
-          lat = Number(pLat); lon = Number(pLon); homeLabel = label;
-        }
-        profile = {
-          homeLabel,
-          lat: Number.isFinite(lat) ? lat : null,
-          lon: Number.isFinite(lon) ? lon : null,
-          maxKm: Number(maxKmEl.value) || 15,
-          favType: favTypeEl.value,
-          favCategory: favCategoryEl.value,
-          pacePref: pacePrefEl.value,
-          keywords: keywordsPrefEl.value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
-        };
-        localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
-        syncFormFromProfile();
-        tastePanel.classList.remove("open");
-        renderTop5();
-      });
-
-      document.getElementById("geoBtn").addEventListener("click", () => {
-        if (!navigator.geolocation) return;
-        navigator.geolocation.getCurrentPosition((pos) => {
-          homePresetEl.value = "custom";
-          customCoordsRow.style.display = "flex";
-          customLatEl.value = pos.coords.latitude.toFixed(4);
-          customLonEl.value = pos.coords.longitude.toFixed(4);
-        });
-      });
-
-      document.getElementById("clearProfile").addEventListener("click", () => {
-        localStorage.removeItem(PROFILE_KEY);
-        profile = null;
-        syncFormFromProfile();
-        renderTop5();
-      });
-
       searchEl.addEventListener("input", render);
       venueEl.addEventListener("change", render);
       typeEl.addEventListener("change", render);
       refreshBtn.addEventListener("click", loadEvents);
 
-      syncFormFromProfile();
       loadEvents();
     </script>
   </body>
