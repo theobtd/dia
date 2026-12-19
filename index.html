@@ -3,18 +3,23 @@
   <body>
     <button id="sync" type="button">Sync Avignon Museums</button>
     <button id="resolve" type="button">Resolve Agenda URLs</button>
+    <button id="extract" type="button">Extract Events</button>
     <pre id="out"></pre>
     <script>
       const SYNC_WORKER_URL = "https://dia.tdgbertrand.workers.dev";
       const RESOLVE_WORKER_URL = "https://diareconcile.tdgbertrand.workers.dev";
-      
+      const EXTRACT_WORKER_URL = "https://diaextract.tdgbertrand.workers.dev";
+
       const syncBtn = document.getElementById("sync");
       const resolveBtn = document.getElementById("resolve");
+      const extractBtn = document.getElementById("extract");
+      const buttons = [syncBtn, resolveBtn, extractBtn];
       const out = document.getElementById("out");
 
       async function runWorker(url, label) {
-        syncBtn.disabled = true;
-        resolveBtn.disabled = true;
+        buttons.forEach((btn) => {
+          btn.disabled = true;
+        });
         out.textContent = label;
         try {
           const res = await fetch(url, { method: "POST" });
@@ -23,8 +28,9 @@
         } catch (err) {
           out.textContent = JSON.stringify({ error: err.message }, null, 2);
         } finally {
-          syncBtn.disabled = false;
-          resolveBtn.disabled = false;
+          buttons.forEach((btn) => {
+            btn.disabled = false;
+          });
         }
       }
 
@@ -36,6 +42,13 @@
         runWorker(
           `${RESOLVE_WORKER_URL}?limit=5`,
           "Resolving agenda/exhibition URLs in Neon..."
+        );
+      });
+
+      extractBtn.addEventListener("click", () => {
+        runWorker(
+          `${EXTRACT_WORKER_URL}?limit=5`,
+          "Extracting events from dedicated venues..."
         );
       });
     </script>
