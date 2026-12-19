@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Taste Test · Avignon</title>
+    <style>
+      :root {
+        --bg: #f6f5f2; --card: #ffffff; --ink: #18181b;
+        --muted: #52525b; --line: #e4e4e7; --accent: #1d4ed8;
+        --good: #166534; --good-bg: #dcfce7; --bad: #991b1b; --bad-bg: #fee2e2;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+        background: var(--bg); color: var(--ink); padding: 24px;
+      }
+      .wrap { max-width: 860px; margin: 0 auto; }
+      header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+      h1 { margin: 0; font-size: 1.35rem; }
+      .muted { color: var(--muted); font-size: 0.9rem; }
+      .card {
+        background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+        padding: 18px; margin-bottom: 14px;
+      }
+      .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      select, button {
+        font: inherit; padding: 8px 12px; border-radius: 8px;
+        border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      }
+      button.primary { background: var(--ink); color: #fff; border-color: var(--ink); cursor: pointer; }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      .triad { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 14px 0; }
+      .opt {
+        border: 1px solid var(--line); border-radius: 10px; padding: 14px;
+        display: flex; flex-direction: column; gap: 10px; background: #fafaf9;
+      }
+      .opt-title { font-weight: 600; font-size: 0.98rem; }
+      .opt-sub { font-size: 0.85rem; color: var(--muted); flex: 1; }
+      .picks { display: flex; gap: 8px; }
+      .picks button { flex: 1; cursor: pointer; font-size: 0.85rem; }
+      .picks button.active-best { background: var(--good-bg); color: var(--good); border-color: #86efac; font-weight: 600; }
+      .picks button.active-worst { background: var(--bad-bg); color: var(--bad); border-color: #fca5a5; font-weight: 600; }
+      .rec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+      .badge { font-size: 0.78rem; color: var(--accent); background: #eff6ff; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+      a { color: var(--accent); text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div>
+          <h1>One-Shot Taste Test</h1>
+          <div class="muted" id="progress">Round 1 of 4 · Pick your favourite and least favourite</div>
+        </div>
+        <a href="./events.html">← Back to events</a>
+      </header>
+
+      <div class="card row">
+        <label class="muted" for="homePreset">Where you live:</label>
+        <select id="homePreset">
+          <option value="43.9289,4.9967,Le Thor">Le Thor</option>
+          <option value="43.9493,4.8055,Avignon">Avignon Centre</option>
+          <option value="43.9675,4.9489,Châteauneuf-de-Gadagne">Châteauneuf-de-Gadagne</option>
+        </select>
+        <label class="muted" for="maxKm">Radius:</label>
+        <select id="maxKm">
+          <option value="10">10 km</option>
+          <option value="20" selected>20 km</option>
+          <option value="40">40 km</option>
+        </select>
+        <button id="geoBtn" type="button">Use GPS</button>
+      </div>
+
+      <div id="roundCard" class="card"></div>
+
+      <div class="row">
+        <button id="prevBtn" type="button" disabled>Previous</button>
+        <button id="nextBtn" class="primary" type="button" disabled>Next</button>
+        <button id="submitBtn" class="primary" type="button" style="display:none" disabled>Get Top 5</button>
+      </div>
+
+      <div id="results" style="margin-top:20px"></div>
+    </div>
+
+    <script>
+      const TASTE_WORKER_URL = "https://diataste.tdgbertrand.workers.dev";
+      const STORAGE_KEY = "dia_taste_profile_v1";
+
+      const TRIADS = [
+        {
+          prompt: "Saturday afternoon—which pulls you in, and which do you skip?",
+          options: [
+            { id: "t1a", title: "Small printmaking retrospective", sub: "Quiet gallery room, etching plates, curator notes", signal: "gallery" },
+            { id: "t1b", title: "Late-night chamber jazz set", sub: "Intimate hall, brass & double bass, standing crowd", signal: "concert" },
+            { id: "t1c", title: "Archival map & cartography talk", sub: "Library lecture, 17th-century Rhône basin sheets", signal: "library" },
+          ],
+        },
+        {
+          prompt: "If you're staying in with France streaming this week:",
+          options: [
+            { id: "t2a", title: "Arte documentary on coastal engineering", sub: "Slow-burn essay film, zero fluff", signal: "arte" },
+            { id: "t2b", title: "Mubi restoration double bill", sub: "Festival print, moody cinematography", signal: "mubi" },
+            { id: "t2c", title: "Big-budget sci-fi miniseries", sub: "High-octane episode drop, weekend binge", signal: "netflix" },
+          ],
+        },
+        {
+          prompt: "Pick the format you'd actually book ahead:",
+          options: [
+            { id: "t3a", title: "Hands-on bookbinding workshop", sub: "2 hours at a workbench, take a notebook home", signal: "workshop" },
+            { id: "t3b", title: "Ramparts & palais guided walk", sub: "Architectural sightlines, outdoor pacing", signal: "guided_tour" },
+            { id: "t3c", title: "Experimental stage play", sub: "Text-driven theatre, sharp ensemble cast", signal: "theatre" },
+          ],
+        },
+        {
+          prompt: "Last round—where's your friction threshold?",
+          options: [
+            { id: "t4a", title: "Blockbuster museum audio tour", sub: "Crowded rooms, scripted narration", signal: "museum" },
+            { id: "t4b", title: "Panel Q&A on urban policy", sub: "Dense slides, municipal debate", signal: "talk" },
+            { id: "t4c", title: "Indie short-film showcase", sub: "Eclectic program, unpredictable pacing", signal: "other" },
+          ],
+        },
+      ];
+
+      let roundIdx = 0;
+      const picks = {}; // roundIdx -> { bestId, worstId }
+      let coordsOverride = null;
+
+      const roundCard = document.getElementById("roundCard");
+      const progressEl = document.getElementById("progress");
+      const prevBtn = document.getElementById("prevBtn");
+      const nextBtn = document.getElementById("nextBtn");
+      const submitBtn = document.getElementById("submitBtn");
+      const resultsEl = document.getElementById("results");
+
+      function renderRound() {
+        const t = TRIADS[roundIdx];
+        const cur = picks[roundIdx] || {};
+        progressEl.textContent = `Round ${roundIdx + 1} of ${TRIADS.length} · Pick Best and Least`;
+
+        roundCard.innerHTML = `
+          <div style="font-weight:600">${t.prompt}</div>
+          <div class="triad">
+            ${t.options.map((o) => {
+              const isBest = cur.bestId === o.id;
+              const isWorst = cur.worstId === o.id;
+              return `
+                <div class="opt">
+                  <div class="opt-title">${o.title}</div>
+                  <div class="opt-sub">${o.sub}</div>
+                  <div class="picks">
+                    <button type="button" class="${isBest ? "active-best" : ""}" data-role="best" data-id="${o.id}">Best</button>
+                    <button type="button" class="${isWorst ? "active-worst" : ""}" data-role="worst" data-id="${o.id}">Least</button>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+
+        roundCard.querySelectorAll("button[data-role]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const role = btn.dataset.role;
+            const id = btn.dataset.id;
+            const prev = picks[roundIdx] || {};
+            if (role === "best") {
+              prev.bestId = id;
+              if (prev.worstId === id) delete prev.worstId;
+            } else {
+              prev.worstId = id;
+              if (prev.bestId === id) delete prev.bestId;
+            }
+            picks[roundIdx] = prev;
+            renderRound();
+          });
+        });
+
+        const complete = Boolean(cur.bestId && cur.worstId && cur.bestId !== cur.worstId);
+        prevBtn.disabled = roundIdx === 0;
+        const isLast = roundIdx === TRIADS.length - 1;
+        nextBtn.style.display = isLast ? "none" : "inline-block";
+        submitBtn.style.display = isLast ? "inline-block" : "none";
+        nextBtn.disabled = !complete;
+        submitBtn.disabled = !complete || Object.keys(picks).length < TRIADS.length;
+      }
+
+      prevBtn.addEventListener("click", () => { roundIdx--; renderRound(); });
+      nextBtn.addEventListener("click", () => { roundIdx++; renderRound(); });
+
+      document.getElementById("geoBtn").addEventListener("click", () => {
+        if (!navigator.geolocation) return;
+        navigator.geolocation.getCurrentPosition((pos) => {
+          coordsOverride = {
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            home_label: "Current GPS",
+          };
+          document.getElementById("geoBtn").textContent = "GPS set";
+        });
+      });
+
+      submitBtn.addEventListener("click", async () => {
+        submitBtn.disabled = true;
+        resultsEl.innerHTML = '<div class="card muted">Ranking your Top 5…</div>';
+
+        const [pLat, pLon, label] = document.getElementById("homePreset").value.split(",");
+        const profile = {
+          home_label: coordsOverride?.home_label || label,
+          lat: coordsOverride?.lat ?? Number(pLat),
+          lon: coordsOverride?.lon ?? Number(pLon),
+          max_km: Number(document.getElementById("maxKm").value) || 20,
+        };
+
+        const answers = TRIADS.map((t, i) => {
+          const p = picks[i];
+          const fav = t.options.find((o) => o.id === p.bestId);
+          const hate = t.options.find((o) => o.id === p.worstId);
+          return { round: i + 1, fav_signal: fav?.signal, hate_signal: hate?.signal };
+        });
+
+        try {
+          const res = await fetch(TASTE_WORKER_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ profile, answers }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ profile, answers, recommendations: data.recommendations || [] }));
+
+          resultsEl.innerHTML = `
+            <h2 style="font-size:1.1rem;margin:0 0 12px">Your Top 5</h2>
+            <div class="rec-grid">
+              ${(data.recommendations || []).map((r, idx) => `
+                <article class="card">
+                  <div style="display:flex;justify-content:space-between;gap:8px">
+                    <span class="badge">#${idx + 1} · ${r.kind}</span>
+                    <span class="muted">${r.distance_km != null && r.kind === "event" ? `${r.distance_km} km` : ""}</span>
+                  </div>
+                  <div style="font-weight:600;margin-top:8px">${r.title}</div>
+                  <div class="muted" style="margin-top:4px">${r.venue_name || ""}</div>
+                  <p style="font-size:0.9rem;margin:8px 0">${r.reason || ""}</p>
+                  ${r.url ? `<a href="${r.url}" target="_blank" rel="noopener noreferrer">Open →</a>` : ""}
+                </article>
+              `).join("")}
+            </div>
+          `;
+        } catch (err) {
+          resultsEl.innerHTML = `<div class="card muted">Error: ${err.message}</div>`;
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+
+      renderRound();
+    </script>
+  </body>
+</html>
