@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Avignon Events</title>
+    <title>Avignon Events &amp; Streaming</title>
     <style>
       :root {
         --bg: #f6f5f2;
@@ -132,16 +132,29 @@
     <div class="wrap">
       <header>
         <div>
-          <h1>Avignon Museum Events</h1>
+          <h1>Avignon Events &amp; Upcoming Streaming (FR)</h1>
           <div class="meta" id="count">Loading...</div>
         </div>
         <a href="./">← Back to pipeline controls</a>
       </header>
 
       <div class="controls">
-        <input id="search" type="search" placeholder="Search title, venue, or summary..." />
+        <select id="viewMode">
+          <option value="all">All (Events + Streaming)</option>
+          <option value="events">Events only</option>
+          <option value="streaming">Streaming only</option>
+        </select>
+        <input id="search" type="search" placeholder="Search title, venue, service, or summary..." />
         <select id="venueFilter">
           <option value="">All venues</option>
+        </select>
+        <select id="categoryFilter">
+          <option value="">All categories</option>
+          <option value="museum">museum</option>
+          <option value="theatre">theatre</option>
+          <option value="gallery">gallery</option>
+          <option value="library">library</option>
+          <option value="other">other</option>
         </select>
         <select id="typeFilter">
           <option value="">All types</option>
@@ -152,6 +165,16 @@
           <option value="concert">concert</option>
           <option value="other">other</option>
         </select>
+        <select id="serviceFilter">
+          <option value="">All services</option>
+          <option value="netflix">netflix</option>
+          <option value="prime">prime</option>
+          <option value="disney">disney</option>
+          <option value="apple">apple</option>
+          <option value="hbo">hbo</option>
+          <option value="mubi">mubi</option>
+          <option value="arte">arte</option>
+        </select>
         <button id="refresh" type="button">Refresh</button>
       </div>
 
@@ -159,17 +182,20 @@
     </div>
 
     <script>
-      // Replace with a GET Worker returning { events: [...] } from Neon
-      const EVENTS_API_URL = "https://diaread.tdgbertrand.workers.dev";
+      const EVENTS_API_URL = "https://diaread.tdgbertrand.workers.dev?country=fr&limit=200";
 
       const listEl = document.getElementById("list");
       const countEl = document.getElementById("count");
+      const viewModeEl = document.getElementById("viewMode");
       const searchEl = document.getElementById("search");
       const venueEl = document.getElementById("venueFilter");
+      const categoryEl = document.getElementById("categoryFilter");
       const typeEl = document.getElementById("typeFilter");
+      const serviceEl = document.getElementById("serviceFilter");
       const refreshBtn = document.getElementById("refresh");
 
       let allEvents = [];
+      let allStreamingTitles = [];
 
       function esc(str) {
         return String(str ?? "")
@@ -186,6 +212,37 @@
         return "Dates TBD";
       }
 
+      function groupStreamingOffers(rows) {
+        const map = new Map();
+        for (const r of rows || []) {
+          const key = String(r.title_id ?? r.title);
+          if (!map.has(key)) {
+            map.set(key, {
+              kind: "streaming",
+              title: r.title,
+              media_type: r.media_type || "movie",
+              release_year: r.release_year || null,
+              country_code: (r.country_code || "fr").toUpperCase(),
+              fetched_at: r.fetched_at || null,
+              offers: [],
+            });
+          }
+          const entry = map.get(key);
+          entry.offers.push({
+            service_id: r.service_id,
+            offer_type: r.offer_type,
+            quality: r.quality,
+            price_amount: r.price_amount,
+            price_currency: r.price_currency,
+            deep_link: r.deep_link,
+          });
+          if (r.fetched_at && (!entry.fetched_at || r.fetched_at > entry.fetched_at)) {
+            entry.fetched_at = r.fetched_at;
+          }
+        }
+        return [...map.values()];
+      }
+
       function populateVenues(events) {
         const current = venueEl.value;
         const venues = [...new Set(events.map((e) => e.venue_name).filter(Boolean))].sort();
@@ -195,71 +252,135 @@
         if (venues.includes(current)) venueEl.value = current;
       }
 
+      function renderEventCard(ev) {
+        return `
+          <article class="card">
+            <div class="top">
+              <span>${esc(ev.venue_name || `${ev.venue_osm_type}/${ev.venue_osm_id}`)}${ev.venue_category ? ` · ${esc(ev.venue_category)}` : ""}</span>
+              <span class="badge">${esc(ev.event_type || "exhibition")}</span>
+            </div>
+            <h2 class="title">${esc(ev.title)}</h2>
+            <div class="dates">${esc(formatDates(ev.start_date, ev.end_date))}</div>
+            ${ev.summary ? `<p class="summary">${esc(ev.summary)}</p>` : ""}
+            <div class="footer">
+              <span>${esc(ev.availability_status || "")}</span>
+              ${ev.url ? `<a href="${esc(ev.url)}" target="_blank" rel="noopener">Source →</a>` : ""}
+            </div>
+          </article>
+        `;
+      }
+
+      function renderStreamingCard(item) {
+        const services = [...new Set(item.offers.map((o) => o.service_id).filter(Boolean))];
+        const offerSummary = item.offers
+          .map((o) => {
+            const price =
+              o.price_amount != null
+                ? ` (${o.price_amount}${o.price_currency ? ` ${o.price_currency}` : ""})`
+                : "";
+            return `${o.service_id} · ${o.offer_type}${price}`;
+          })
+          .join(" · ");
+        const link = item.offers.find((o) => o.deep_link)?.deep_link || "";
+        const fetchedLabel = item.fetched_at
+          ? `Synced ${String(item.fetched_at).slice(0, 10)}`
+          : "Upcoming (7d)";
+
+        return `
+          <article class="card">
+            <div class="top">
+              <span>Streaming · ${esc(item.country_code)}${item.release_year ? ` · ${esc(item.release_year)}` : ""}</span>
+              <span class="badge">${esc(item.media_type)}</span>
+            </div>
+            <h2 class="title">${esc(item.title)}</h2>
+            <div class="dates">${esc(services.join(", ") || "Catalog")}</div>
+            ${offerSummary ? `<p class="summary">${esc(offerSummary)}</p>` : ""}
+            <div class="footer">
+              <span>${esc(fetchedLabel)}</span>
+              ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">Watch →</a>` : ""}
+            </div>
+          </article>
+        `;
+      }
+
       function render() {
+        const mode = viewModeEl.value;
         const q = searchEl.value.trim().toLowerCase();
         const venue = venueEl.value;
+        const category = categoryEl.value;
         const type = typeEl.value;
+        const service = serviceEl.value;
 
-        const filtered = allEvents.filter((ev) => {
-          if (venue && ev.venue_name !== venue) return false;
-          if (type && ev.event_type !== type) return false;
-          if (!q) return true;
-          const hay = `${ev.title || ""} ${ev.venue_name || ""} ${ev.summary || ""}`.toLowerCase();
-          return hay.includes(q);
-        });
+        const filteredEvents =
+          mode === "streaming"
+            ? []
+            : allEvents.filter((ev) => {
+                if (venue && ev.venue_name !== venue) return false;
+                if (category && ev.venue_category !== category) return false;
+                if (type && ev.event_type !== type) return false;
+                if (service) return false;
+                if (!q) return true;
+                const hay = `${ev.title || ""} ${ev.venue_name || ""} ${ev.venue_category || ""} ${ev.summary || ""}`.toLowerCase();
+                return hay.includes(q);
+              });
 
-        countEl.textContent = `${filtered.length} of ${allEvents.length} events`;
+        const filteredStreaming =
+          mode === "events"
+            ? []
+            : allStreamingTitles.filter((item) => {
+                if (venue || category || type) return false;
+                const services = item.offers.map((o) => (o.service_id || "").toLowerCase());
+                if (service && !services.includes(service)) return false;
+                if (!q) return true;
+                const hay = `${item.title || ""} ${item.media_type || ""} ${services.join(" ")}`.toLowerCase();
+                return hay.includes(q);
+              });
 
-        if (!filtered.length) {
-          listEl.innerHTML = '<div class="status">No matching events.</div>';
+        const totalAvailable =
+          (mode === "streaming" ? 0 : allEvents.length) +
+          (mode === "events" ? 0 : allStreamingTitles.length);
+        const shownCount = filteredEvents.length + filteredStreaming.length;
+
+        countEl.textContent = `${shownCount} of ${totalAvailable} items (${filteredEvents.length} events, ${filteredStreaming.length} streaming)`;
+
+        if (!shownCount) {
+          listEl.innerHTML = '<div class="status">No matching items.</div>';
           return;
         }
 
-        listEl.innerHTML = filtered
-          .map(
-            (ev) => `
-              <article class="card">
-                <div class="top">
-                  <span>${esc(ev.venue_name || `${ev.venue_osm_type}/${ev.venue_osm_id}`)}</span>
-                  <span class="badge">${esc(ev.event_type || "exhibition")}</span>
-                </div>
-                <h2 class="title">${esc(ev.title)}</h2>
-                <div class="dates">${esc(formatDates(ev.start_date, ev.end_date))}</div>
-                ${ev.summary ? `<p class="summary">${esc(ev.summary)}</p>` : ""}
-                <div class="footer">
-                  <span>${esc(ev.availability_status || "")}</span>
-                  ${ev.url ? `<a href="${esc(ev.url)}" target="_blank" rel="noopener">Source →</a>` : ""}
-                </div>
-              </article>
-            `
-          )
-          .join("");
+        const cards = [
+          ...filteredStreaming.map(renderStreamingCard),
+          ...filteredEvents.map(renderEventCard),
+        ];
+        listEl.innerHTML = cards.join("");
       }
 
-      async function loadEvents() {
+      async function loadCatalog() {
         refreshBtn.disabled = true;
-        listEl.innerHTML = '<div class="status">Loading events...</div>';
+        listEl.innerHTML = '<div class="status">Loading events and streaming...</div>';
         try {
           const res = await fetch(EVENTS_API_URL, { headers: { Accept: "application/json" } });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
           allEvents = Array.isArray(data) ? data : data.events || data.rows || [];
+          allStreamingTitles = groupStreamingOffers(data.streaming || []);
           populateVenues(allEvents);
           render();
         } catch (err) {
           countEl.textContent = "Error";
-          listEl.innerHTML = `<div class="status">Failed to load events: ${esc(err.message)}</div>`;
+          listEl.innerHTML = `<div class="status">Failed to load catalog: ${esc(err.message)}</div>`;
         } finally {
           refreshBtn.disabled = false;
         }
       }
 
+      for (const el of [viewModeEl, venueEl, categoryEl, typeEl, serviceEl]) {
+        el.addEventListener("change", render);
+      }
       searchEl.addEventListener("input", render);
-      venueEl.addEventListener("change", render);
-      typeEl.addEventListener("change", render);
-      refreshBtn.addEventListener("click", loadEvents);
+      refreshBtn.addEventListener("click", loadCatalog);
 
-      loadEvents();
+      loadCatalog();
     </script>
   </body>
 </html>
