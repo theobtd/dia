@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Avignon Events</title>
+    <style>
+      :root {
+        --bg: #f6f5f2;
+        --card: #ffffff;
+        --ink: #18181b;
+        --muted: #52525b;
+        --line: #e4e4e7;
+        --accent: #1d4ed8;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        padding: 24px;
+      }
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 18px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 1.35rem;
+        letter-spacing: -0.02em;
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+      input, select, button {
+        font: inherit;
+        padding: 8px 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--card);
+        color: var(--ink);
+      }
+      input { min-width: 220px; flex: 1; }
+      button {
+        cursor: pointer;
+        background: var(--ink);
+        color: #fff;
+        border-color: var(--ink);
+      }
+      button:disabled { opacity: 0.55; cursor: not-allowed; }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+        gap: 14px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .top {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.8rem;
+        color: var(--muted);
+      }
+      .badge {
+        background: #eff6ff;
+        color: var(--accent);
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .title {
+        margin: 0;
+        font-size: 1.05rem;
+        line-height: 1.35;
+      }
+      .dates {
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .summary {
+        margin: 0;
+        font-size: 0.92rem;
+        line-height: 1.45;
+        color: #27272a;
+      }
+      .footer {
+        margin-top: auto;
+        padding-top: 8px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.8rem;
+        color: var(--muted);
+      }
+      a { color: var(--accent); text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .status {
+        padding: 14px;
+        border-radius: 10px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div>
+          <h1>Avignon Museum Events</h1>
+          <div class="meta" id="count">Loading...</div>
+        </div>
+        <a href="./">← Back to pipeline controls</a>
+      </header>
+
+      <div class="controls">
+        <input id="search" type="search" placeholder="Search title, venue, or summary..." />
+        <select id="venueFilter">
+          <option value="">All venues</option>
+        </select>
+        <select id="typeFilter">
+          <option value="">All types</option>
+          <option value="exhibition">exhibition</option>
+          <option value="talk">talk</option>
+          <option value="workshop">workshop</option>
+          <option value="guided_tour">guided_tour</option>
+          <option value="concert">concert</option>
+          <option value="other">other</option>
+        </select>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+
+      <div id="list" class="grid"></div>
+    </div>
+
+    <script>
+      // Replace with a GET Worker returning { events: [...] } from Neon
+      const EVENTS_API_URL = "https://diaevents-read.tdgbertrand.workers.dev";
+
+      const listEl = document.getElementById("list");
+      const countEl = document.getElementById("count");
+      const searchEl = document.getElementById("search");
+      const venueEl = document.getElementById("venueFilter");
+      const typeEl = document.getElementById("typeFilter");
+      const refreshBtn = document.getElementById("refresh");
+
+      let allEvents = [];
+
+      function esc(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function formatDates(start, end) {
+        if (start && end) return `${start} → ${end}`;
+        if (start) return `From ${start}`;
+        if (end) return `Until ${end}`;
+        return "Dates TBD";
+      }
+
+      function populateVenues(events) {
+        const current = venueEl.value;
+        const venues = [...new Set(events.map((e) => e.venue_name).filter(Boolean))].sort();
+        venueEl.innerHTML =
+          '<option value="">All venues</option>' +
+          venues.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+        if (venues.includes(current)) venueEl.value = current;
+      }
+
+      function render() {
+        const q = searchEl.value.trim().toLowerCase();
+        const venue = venueEl.value;
+        const type = typeEl.value;
+
+        const filtered = allEvents.filter((ev) => {
+          if (venue && ev.venue_name !== venue) return false;
+          if (type && ev.event_type !== type) return false;
+          if (!q) return true;
+          const hay = `${ev.title || ""} ${ev.venue_name || ""} ${ev.summary || ""}`.toLowerCase();
+          return hay.includes(q);
+        });
+
+        countEl.textContent = `${filtered.length} of ${allEvents.length} events`;
+
+        if (!filtered.length) {
+          listEl.innerHTML = '<div class="status">No matching events.</div>';
+          return;
+        }
+
+        listEl.innerHTML = filtered
+          .map(
+            (ev) => `
+              <article class="card">
+                <div class="top">
+                  <span>${esc(ev.venue_name || `${ev.venue_osm_type}/${ev.venue_osm_id}`)}</span>
+                  <span class="badge">${esc(ev.event_type || "exhibition")}</span>
+                </div>
+                <h2 class="title">${esc(ev.title)}</h2>
+                <div class="dates">${esc(formatDates(ev.start_date, ev.end_date))}</div>
+                ${ev.summary ? `<p class="summary">${esc(ev.summary)}</p>` : ""}
+                <div class="footer">
+                  <span>${esc(ev.availability_status || "")}</span>
+                  ${ev.url ? `<a href="${esc(ev.url)}" target="_blank" rel="noopener">Source →</a>` : ""}
+                </div>
+              </article>
+            `
+          )
+          .join("");
+      }
+
+      async function loadEvents() {
+        refreshBtn.disabled = true;
+        listEl.innerHTML = '<div class="status">Loading events...</div>';
+        try {
+          const res = await fetch(EVENTS_API_URL, { headers: { Accept: "application/json" } });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          allEvents = Array.isArray(data) ? data : data.events || data.rows || [];
+          populateVenues(allEvents);
+          render();
+        } catch (err) {
+          countEl.textContent = "Error";
+          listEl.innerHTML = `<div class="status">Failed to load events: ${esc(err.message)}</div>`;
+        } finally {
+          refreshBtn.disabled = false;
+        }
+      }
+
+      searchEl.addEventListener("input", render);
+      venueEl.addEventListener("change", render);
+      typeEl.addEventListener("change", render);
+      refreshBtn.addEventListener("click", loadEvents);
+
+      loadEvents();
+    </script>
+  </body>
+</html>
