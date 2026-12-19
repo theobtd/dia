@@ -2,14 +2,41 @@
 <html lang="en">
   <body>
     <button id="sync" type="button">Sync Avignon Museums</button>
+    <button id="resolve" type="button">Resolve Agenda URLs</button>
     <pre id="out"></pre>
     <script>
-      const WORKER_URL = "https://dia.tdgbertrand.workers.dev";
-      document.getElementById("sync").addEventListener("click", async () => {
-        const out = document.getElementById("out");
-        out.textContent = "Fetching from OSM and writing to Neon...";
-        const res = await fetch(WORKER_URL, { method: "POST" });
-        out.textContent = JSON.stringify(await res.json(), null, 2);
+      const SYNC_WORKER_URL = "https://dia.tdgbertrand.workers.dev";
+      const RESOLVE_WORKER_URL = "https://REPLACE_WITH_RESOLVE_WORKER.workers.dev";
+
+      const syncBtn = document.getElementById("sync");
+      const resolveBtn = document.getElementById("resolve");
+      const out = document.getElementById("out");
+
+      async function runWorker(url, label) {
+        syncBtn.disabled = true;
+        resolveBtn.disabled = true;
+        out.textContent = label;
+        try {
+          const res = await fetch(url, { method: "POST" });
+          const data = await res.json();
+          out.textContent = JSON.stringify(data, null, 2);
+        } catch (err) {
+          out.textContent = JSON.stringify({ error: err.message }, null, 2);
+        } finally {
+          syncBtn.disabled = false;
+          resolveBtn.disabled = false;
+        }
+      }
+
+      syncBtn.addEventListener("click", () => {
+        runWorker(SYNC_WORKER_URL, "Fetching from OSM and writing to Neon...");
+      });
+
+      resolveBtn.addEventListener("click", () => {
+        runWorker(
+          `${RESOLVE_WORKER_URL}?limit=5`,
+          "Resolving agenda/exhibition URLs in Neon..."
+        );
       });
     </script>
   </body>
